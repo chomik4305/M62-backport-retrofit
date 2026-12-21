@@ -78,9 +78,9 @@ static notrace long name##_fallback(type_arg1 _##name_arg1,		  \
 /*
  * AArch32 implementation of arch_counter_get_cntvct() suitable for vdso
  */
-static __always_inline notrace u64 arch_vdso_read_counter(void)
+static __always_inline notrace unsigned long long arch_vdso_read_counter(void)
 {
-	u64 res;
+	unsigned long long res;
 
 	/* Read the virtual counter. */
 	isb();

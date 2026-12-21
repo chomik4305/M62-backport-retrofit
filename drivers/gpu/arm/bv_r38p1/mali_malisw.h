@@ -98,6 +98,7 @@
 #define CSTD_STR2(x)	CSTD_STR1(x)
 
 /* LINUX_VERSION_CODE < 5.4 */
+#ifndef fallthrough
 #if (KERNEL_VERSION(5, 4, 0) > LINUX_VERSION_CODE)
 #if defined(GCC_VERSION) && GCC_VERSION >= 70000
 #ifndef __fallthrough
@@ -108,5 +109,6 @@
 #define fallthrough	   CSTD_NOP(...) /* fallthrough */
 #endif /* GCC_VERSION >= 70000 */
 #endif /* KERNEL_VERSION(5, 4, 0) */
+#endif
 
 #endif /* _MALISW_H_ */
