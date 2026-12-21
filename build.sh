@@ -1,5 +1,7 @@
 #!/bin/bash
 
+export LOCALVERSION=
+
 abort()
 {
     cd -
@@ -172,7 +174,7 @@ BASE=0x10000000
 CMDLINE='loop.max_part=7'
 HASHTYPE=sha1
 HEADER_VERSION=1
-OS_PATCH_LEVEL=2025-08
+OS_PATCH_LEVEL=2026-12
 OS_VERSION=16.0.0
 PAGESIZE=2048
 RAMDISK=build/out/$MODEL/ramdisk.cpio.gz
