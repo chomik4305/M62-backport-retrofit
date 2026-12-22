@@ -976,6 +976,39 @@ static void displayport_set_switch_state(struct displayport_device *displayport,
 #endif
 }
 
+static int displayport_enum_dv_timings(struct v4l2_subdev *sd,
+		struct v4l2_enum_dv_timings *timings);
+
+/*
+ * HWC can unblank before setting a preset. While HPD is high DECON
+ * ignores power-down, so the next unblank cannot replace a VGA stream.
+ * Pick a validated mode for both blocks before announcing the sink.
+ */
+static void displayport_prepare_initial_mode(struct displayport_device *dp)
+{
+	struct decon_device *decon = get_decon_drvdata(2);
+	struct v4l2_enum_dv_timings mode = { 0 };
+
+	if (!decon || decon->displayport_sd != &dp->sd)
+		return;
+
+	mode.index = dp->dex_setting && dp->dex_video_pick ?
+		dp->dex_video_pick : dp->best_video;
+	if (displayport_enum_dv_timings(&dp->sd, &mode))
+		return;
+
+	mutex_lock(&decon->lock);
+	if ((decon->state == DECON_STATE_OFF || decon->state == DECON_STATE_INIT) &&
+	    dp->state == DISPLAYPORT_STATE_INIT) {
+		dp->cur_video = mode.index;
+		dp->cur_timings = mode.timings;
+		decon_displayport_get_out_sd(decon);
+		displayport_info("initial mode before HPD: %s\n",
+				 supported_videos[mode.index].name);
+	}
+	mutex_unlock(&decon->lock);
+}
+
 void displayport_hpd_changed(int state)
 {
 	int ret;
@@ -1045,6 +1078,7 @@ void displayport_hpd_changed(int state)
 		 */
 
 		if (displayport->bist_used == 0) {
+			displayport_prepare_initial_mode(displayport);
 			displayport_set_switch_state(displayport, 1);
 			timeout = wait_event_interruptible_timeout(displayport->dp_wait,
 				(displayport->state == DISPLAYPORT_STATE_ON), msecs_to_jiffies(3000));
