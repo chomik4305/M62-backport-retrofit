@@ -34,7 +34,8 @@ int panel_do_aod_seqtbl_by_index_nolock(struct aod_dev_info *aod, int index)
 	}
 
 	if (!IS_PANEL_ACTIVE(panel))
-		return 0;
+		return (index == SELF_MASK_IMG_SEQ || index == SELF_MASK_ENA_SEQ) ?
+			-EAGAIN : 0;
 
 	panel_data = &panel->panel_data;
 	tbl = panel->aod.seqtbl;
@@ -42,11 +43,10 @@ int panel_do_aod_seqtbl_by_index_nolock(struct aod_dev_info *aod, int index)
 
 	ktime_get_ts(&last_ts);
 
-	if (unlikely(index < 0 || index >= MAX_AOD_SEQ)) {
-		panel_err("%s, invalid paramter (panel %p, index %d)\n",
+	if (unlikely(index < 0 || !tbl || index >= aod->nr_seqtbl)) {
+		panel_err("%s, invalid parameter (panel %p, index %d)\n",
 				__func__, panel, index);
-		ret = -EINVAL;
-		goto do_exit;
+		return -EINVAL;
 	}
 
 	delta_ts = timespec_sub(last_ts, cur_ts);
@@ -72,14 +72,9 @@ int panel_do_aod_seqtbl_by_index_nolock(struct aod_dev_info *aod, int index)
 	}
 
 	ret = panel_do_seqtbl(panel, &tbl[index]);
-	if (unlikely(ret < 0)) {
-		pr_err("%s, failed to excute seqtbl %s\n",
+	if (unlikely(ret < 0))
+		pr_err("%s, failed to execute seqtbl %s\n",
 				__func__, tbl[index].name);
-		ret = -EIO;
-		goto do_exit;
-	}
-
-do_exit:
 
 	if (panel_data->props.key[CMD_LEVEL_1] != 0 ||
 			panel_data->props.key[CMD_LEVEL_2] != 0 ||
@@ -103,7 +98,7 @@ do_exit:
 	pr_debug("seq:%s done (elapsed %2lld.%03lld msec)\n",
 			tbl[index].name, elapsed_usec / 1000, elapsed_usec % 1000);
 
-	return 0;
+	return ret;
 }
 
 int panel_do_aod_seqtbl_by_index(struct aod_dev_info *aod, int index)
@@ -143,6 +138,31 @@ struct seqinfo *find_aod_seqtbl(struct aod_dev_info *aod, char *name)
 	return NULL;
 }
 
+/* Caller holds aod->lock. Keep the SRAM write and enable together. */
+int aod_enable_self_mask(struct aod_dev_info *aod)
+{
+	struct panel_device *panel = to_panel_device(aod);
+	int ret = -EAGAIN;
+
+	mutex_lock(&panel->op_lock);
+	if (!IS_PANEL_ACTIVE(panel))
+		goto out;
+
+	if (!aod->self_mask_loaded) {
+		ret = panel_do_aod_seqtbl_by_index_nolock(aod, SELF_MASK_IMG_SEQ);
+		if (ret)
+			goto out;
+		aod->self_mask_loaded = true;
+	}
+
+	ret = panel_do_aod_seqtbl_by_index_nolock(aod, SELF_MASK_ENA_SEQ);
+out:
+	if (ret)
+		aod->self_mask_loaded = false;
+	mutex_unlock(&panel->op_lock);
+	return ret;
+}
+
 static int aod_init_panel(struct aod_dev_info *aod_dev)
 {
 	int ret = 0;
@@ -151,18 +171,15 @@ static int aod_init_panel(struct aod_dev_info *aod_dev)
 	mutex_lock(&aod_dev->lock);
 	panel_info("%s was called\n", __func__);
 
+	aod_dev->self_mask_loaded = false;
 	if (props->self_mask_en) {
-		ret = panel_do_aod_seqtbl_by_index(aod_dev, SELF_MASK_IMG_SEQ);
+		ret = aod_enable_self_mask(aod_dev);
 		if (ret)
-			panel_err("PANEL:ERR:%s:failed to write self mask image\n", __func__);
-
-		ret = panel_do_aod_seqtbl_by_index(aod_dev, SELF_MASK_ENA_SEQ);
-		if (ret)
-			panel_err("PANEL:ERR:%s:failed to enable self mask\n", __func__);
+			panel_err("%s: self-mask setup failed (%d)\n", __func__, ret);
 	}
 	mutex_unlock(&aod_dev->lock);
 
-	return 0;
+	return ret;
 }
 
 static int aod_enter_to_lpm(struct aod_dev_info *aod_dev)
@@ -306,8 +323,8 @@ static int aod_exit_from_lpm(struct aod_dev_info *aod_dev)
 	if (ret)
 		panel_err("PANEL:ERR:%s:faield to write exit aod seq\n", __func__);
 
-	if (props->self_mask_en) {
-		ret = panel_do_aod_seqtbl_by_index(aod_dev, SELF_MASK_ENA_SEQ);
+	if (!ret && props->self_mask_en) {
+		ret = aod_enable_self_mask(aod_dev);
 		if (ret)
 			panel_err("PANEL:ERR:%s:failed to enable self mask\n", __func__);
 	}
@@ -339,6 +356,7 @@ static int aod_power_off(struct aod_dev_info *aod_dev)
 
 	mutex_lock(&aod_dev->lock);
 
+	aod_dev->self_mask_loaded = false;
 	panel_info("AOD:INFO:%s : was called\n", __func__);
 
 	if (props->analog.en) {

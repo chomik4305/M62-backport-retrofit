@@ -3284,24 +3284,20 @@ static ssize_t self_mask_store(struct device *dev,
 		return rc;
 
 	pr_info("%s: %d -> %d\n", __func__, props->self_mask_en, value);
-
+	mutex_lock(&aod->lock);
+	ret = 0;
 	if (props->self_mask_en != value) {
-		if (value == 0) {
+		aod->self_mask_loaded = false;
+		if (value)
+			ret = aod_enable_self_mask(aod);
+		else
 			ret = panel_do_aod_seqtbl_by_index(aod, SELF_MASK_DIS_SEQ);
-			if (unlikely(ret < 0))
-				panel_err("PANEL:ERR:%s:failed to disable self mask\n", __func__);
-		} else {
-			ret = panel_do_aod_seqtbl_by_index(aod, SELF_MASK_IMG_SEQ);
-			if (unlikely(ret < 0))
-				panel_err("PANEL:ERR:%s:failed to write self mask image\n", __func__);
-
-			ret = panel_do_aod_seqtbl_by_index(aod, SELF_MASK_ENA_SEQ);
-			if (unlikely(ret < 0))
-				panel_err("PANEL:ERR:%s:failed to enable self mask\n", __func__);
-		}
-		props->self_mask_en = value;
+		if (!ret)
+			props->self_mask_en = value;
 	}
-
+	mutex_unlock(&aod->lock);
+	if (ret)
+		return ret;
 	return size;
 }
 #endif
