@@ -143,6 +143,7 @@ struct aod_ioctl_props {
 };
 
 struct aod_dev_info {
+	bool self_mask_loaded;
 	int reset_flag;
 
 	struct mutex lock;
@@ -173,6 +174,7 @@ struct aod_ops {
 };
 
 int aod_drv_probe(struct panel_device *panel, struct aod_tune *aod_tune);
+int aod_enable_self_mask(struct aod_dev_info *aod);
 int panel_do_aod_seqtbl_by_index(struct aod_dev_info *aod, int index);
 
 #endif //__AOD_DRV_H__
