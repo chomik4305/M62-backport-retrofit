@@ -721,6 +721,9 @@ static int panel_dsi_write_mem(struct panel_device *panel,
 	int tx_size, ret, len = 0;
 	int remained = size;
 
+	if (size <= 0 || size % SRAM_BYTE_ALIGN)
+		return -EINVAL;
+
 	if (unlikely(!panel || !panel->mipi_drv.write))
 		return -EINVAL;
 
@@ -741,8 +744,10 @@ static int panel_dsi_write_mem(struct panel_device *panel,
 		tx_size = min(remained, 511);
 		tx_size -= (tx_size % SRAM_BYTE_ALIGN);
 		memcpy(cmdbuf + 1, buf + len, tx_size);
+		/* Drain the last SRAM packet before changing the write path. */
 		ret = panel_dsi_write_data(panel, MIPI_DSI_WR_GEN_CMD,
-				cmdbuf, 0, tx_size + 1, false);
+				cmdbuf, 0, tx_size + 1,
+				cmd_id == MIPI_DSI_WR_SRAM_CMD && tx_size == remained);
 		if (ret != tx_size + 1) {
 			panel_err("%s:failed to write command\n", __func__);
 			return -EINVAL;
